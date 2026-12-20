@@ -17,10 +17,17 @@ Builds with ourobol from the branch of [cobolverse/ourobol#16](https://github.co
   every compiler in cobolverse can aim at it.
 - The system calls are static `CALL`s of C library functions: `socket`, `setsockopt`,
   `bind`, `listen`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `accept4`, `recv`, `send`,
-  `close`, `fork`, `sched_getaffinity`.
-- One process per CPU in the affinity mask, each with its own `SO_REUSEPORT` listener and
-  level-triggered epoll loop. Keep-alive and pipelining; a request split over reads is kept
-  until the rest arrives.
+  `shutdown`, `close`, `fork`, `sched_getaffinity`, `syscall` (for io_uring) and `strtol`.
+- One process per CPU in the affinity mask, each with its own `SO_REUSEPORT` listener.
+  Keep-alive and pipelining; a request split over reads is kept until the rest arrives.
+- Each process waits with io_uring where the kernel allows it (Linux 6.5 or later, and a
+  seccomp profile that lets io_uring through, as the bench host's `seccomp=unconfined`
+  does): one multishot accept, one multishot receive per connection into a ring of 256
+  buffers, and answers sent with `send`. That is about one system call per request instead
+  of two. The rings sit in the pot's own storage (`IORING_SETUP_NO_MMAP`), so COBOL reads
+  them without pointers. Where io_uring is not there, the same process falls back to a
+  level-triggered epoll loop; the answers are the same either way. The log's first line
+  says which: `pot: io_uring` or `pot: epoll`.
 - Every answer is computed for its request: the pot from the target (`/pot-N` or one of the
   RFC's 23 coffee schemes), `Accept-Additions` with q weights in thousandths, a stable
   insertion sort, and the `Safe` header.
@@ -37,7 +44,9 @@ Builds with ourobol from the branch of [cobolverse/ourobol#16](https://github.co
 4. times both with wrk for 10 seconds (`tests/bench.sh`), a rough comparison on a shared
    4-CPU runner, shown in the run's summary.
 
-Locally: `tests/check.sh Dockerfile pot-entry entry.txt` (needs Docker and Python 3).
+Locally: `tests/check.sh Dockerfile pot-entry entry.txt` (needs Docker and Python 3). Both
+scripts run the container with `--security-opt seccomp=unconfined --ulimit memlock=-1:-1`,
+as the HttpArena bench host does; with Docker's default seccomp profile the pot uses epoll.
 
 ## Submitting
 

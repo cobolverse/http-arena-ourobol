@@ -7,9 +7,12 @@
       *
       * The system calls are CALLs of C library functions (static
       * calls): socket, setsockopt, bind, listen, epoll_create1,
-      * epoll_ctl, epoll_wait, accept4, recv, send, close, fork and
-      * sched_getaffinity. One process per CPU in the affinity mask,
-      * each with its own SO_REUSEPORT listener and epoll loop.
+      * epoll_ctl, epoll_wait, accept4, recv, send, shutdown, close,
+      * fork, sched_getaffinity, syscall (io_uring), mmap and strtol.
+      * One process per CPU in the affinity mask, each with its own
+      * SO_REUSEPORT listener. Each process waits with io_uring
+      * (multishot accept and receive) where the kernel allows it,
+      * and with an epoll loop where it does not.
       *================================================================
        IDENTIFICATION DIVISION.
        PROGRAM-ID. POT.
@@ -34,7 +37,8 @@
        01 K-MAXEV             BINARY-LONG VALUE 512.
        01 K-FOREVER           BINARY-LONG VALUE -1.
        01 K-NONBLOCK          BINARY-LONG VALUE 2048.
-       01 K-NOSIGNAL          BINARY-LONG VALUE 16384.
+      * MSG_NOSIGNAL + MSG_DONTWAIT
+       01 K-NOSIGNAL          BINARY-LONG VALUE 16448.
        01 K-MASK-SIZE         BINARY-LONG VALUE 128.
        01 K-MAXFD             BINARY-LONG VALUE 8192.
        01 K-WB-SIZE           BINARY-LONG VALUE 16383.
@@ -56,6 +60,147 @@
              10 EV-PAD        BINARY-LONG.
        01 CPU-MASK.
           05 CPU-BYTE         BINARY-CHAR UNSIGNED OCCURS 128.
+      *---------------------------------------------------------------
+      * io_uring, used when the kernel allows it (else the epoll loop)
+      * The rings live in page-aligned pages of RING-AREA, handed to
+      * the kernel (IORING_SETUP_NO_MMAP), so the program reads and
+      * writes them as its own storage, with no pointers. The ring is
+      * set up with DEFER_TASKRUN, so the kernel writes completions
+      * and received bytes only inside io_uring_enter.
+      *---------------------------------------------------------------
+       01 K-SYS-SETUP         BINARY-DOUBLE VALUE 425.
+       01 K-SYS-ENTER         BINARY-DOUBLE VALUE 426.
+       01 K-SYS-REGISTER      BINARY-DOUBLE VALUE 427.
+       01 K-D0                BINARY-DOUBLE VALUE 0.
+       01 K-D1                BINARY-DOUBLE VALUE 1.
+       01 K-PBUF-RING         BINARY-DOUBLE VALUE 22.
+       01 K-RING-QD           BINARY-DOUBLE VALUE 32.
+       01 K-TEN               BINARY-LONG VALUE 10.
+       01 K-SHUT-RDWR         BINARY-LONG VALUE 2.
+       01 K-SOCK-STREAM       BINARY-LONG VALUE 1.
+      * CQSIZE + SINGLE_ISSUER + DEFER_TASKRUN + NO_MMAP
+       01 K-SETUP-FLAGS       BINARY-LONG VALUE 28680.
+       01 K-CQ-ASK            BINARY-LONG VALUE 128.
+      * one page each for the rings, the submission entries and the
+      * buffer ring, from RING-AREA's first page boundary; then the
+      * buffers
+       01 K-PAGE              BINARY-LONG VALUE 4096.
+       01 K-SQES-AT           BINARY-LONG VALUE 4096.
+       01 K-BRING-AT          BINARY-LONG VALUE 8192.
+       01 K-BUFS-AT           BINARY-LONG VALUE 12288.
+       01 K-NBUF              BINARY-LONG VALUE 256.
+       01 K-BUF-SIZE          BINARY-LONG VALUE 4096.
+       01 K-U32-WRAP          BINARY-DOUBLE VALUE 4294967296.
+       01 K-ENOBUFS           BINARY-LONG VALUE -105.
+      * 4096 to reach a page boundary, 3 pages, 256 buffers of 4096
+       01 RING-AREA           PIC X(1064960).
+       01 URING-FLAG          PIC X VALUE "N".
+          88 URING-ON         VALUE "Y".
+       01 UFD                 BINARY-LONG.
+       01 U-FD                BINARY-DOUBLE.
+       01 U-SUB               BINARY-DOUBLE.
+       01 NPEND               BINARY-LONG.
+       01 AREA-ADDR           BINARY-DOUBLE.
+       01 AREA-ADDR-B REDEFINES AREA-ADDR.
+          05 AA-B1            BINARY-CHAR UNSIGNED.
+          05 AA-B2            BINARY-CHAR UNSIGNED.
+          05 FILLER           PIC X(6).
+       01 RING-BASE           BINARY-DOUBLE.
+       01 ALN                 BINARY-LONG.
+       01 RSZ                 BINARY-LONG.
+       01 RSZ2                BINARY-LONG.
+       01 O-BASE              BINARY-LONG.
+       01 O-SQ-TAIL           BINARY-LONG.
+       01 O-SQ-ARRAY          BINARY-LONG.
+       01 O-SQES              BINARY-LONG.
+       01 O-CQ-HEAD           BINARY-LONG.
+       01 O-CQ-TAIL           BINARY-LONG.
+       01 O-CQES              BINARY-LONG.
+       01 O-BRING             BINARY-LONG.
+       01 O-BTAIL             BINARY-LONG.
+       01 SQ-N                BINARY-LONG.
+       01 CQ-N                BINARY-LONG.
+       01 SQ-IDX              BINARY-LONG.
+       01 SQ-OFF              BINARY-LONG.
+       01 SQ-TAIL             BINARY-DOUBLE.
+       01 CQ-IDX              BINARY-LONG.
+       01 CQ-OFF              BINARY-LONG.
+       01 CQ-HEAD             BINARY-DOUBLE.
+       01 CQ-END              BINARY-DOUBLE.
+       01 BT-IDX              BINARY-LONG.
+       01 BT-OFF              BINARY-LONG.
+       01 BT-GRP.
+          05 BT-LO            BINARY-CHAR UNSIGNED.
+          05 BT-HI            BINARY-CHAR UNSIGNED.
+       01 BID                 BINARY-LONG.
+       01 LOWF                BINARY-LONG.
+       01 CQE-MORE            PIC X.
+       01 CQE-HASBUF          PIC X.
+       01 UI                  BINARY-LONG.
+       01 RP                  BINARY-LONG.
+       01 U32-GRP.
+          05 U32              BINARY-LONG UNSIGNED.
+      * struct io_uring_params
+       01 RPARAMS.
+          05 RP-SQ-ENTRIES    BINARY-LONG UNSIGNED.
+          05 RP-CQ-ENTRIES    BINARY-LONG UNSIGNED.
+          05 RP-FLAGS         BINARY-LONG UNSIGNED.
+          05 RP-SQ-CPU        BINARY-LONG UNSIGNED.
+          05 RP-SQ-IDLE       BINARY-LONG UNSIGNED.
+          05 RP-FEATURES      BINARY-LONG UNSIGNED.
+          05 RP-WQ-FD         BINARY-LONG UNSIGNED.
+          05 FILLER           PIC X(12).
+          05 SQO-HEAD         BINARY-LONG UNSIGNED.
+          05 SQO-TAIL         BINARY-LONG UNSIGNED.
+          05 SQO-MASK         BINARY-LONG UNSIGNED.
+          05 SQO-ENTRIES      BINARY-LONG UNSIGNED.
+          05 SQO-FLAGS        BINARY-LONG UNSIGNED.
+          05 SQO-DROPPED      BINARY-LONG UNSIGNED.
+          05 SQO-ARRAY        BINARY-LONG UNSIGNED.
+          05 FILLER           PIC X(4).
+          05 SQO-UADDR        BINARY-DOUBLE.
+          05 CQO-HEAD         BINARY-LONG UNSIGNED.
+          05 CQO-TAIL         BINARY-LONG UNSIGNED.
+          05 CQO-MASK         BINARY-LONG UNSIGNED.
+          05 CQO-ENTRIES      BINARY-LONG UNSIGNED.
+          05 CQO-OVERFLOW     BINARY-LONG UNSIGNED.
+          05 CQO-CQES         BINARY-LONG UNSIGNED.
+          05 FILLER           PIC X(8).
+          05 CQO-UADDR        BINARY-DOUBLE.
+      * struct io_uring_buf_reg
+       01 BREG.
+          05 BREG-ADDR        BINARY-DOUBLE.
+          05 BREG-ENTRIES     BINARY-LONG UNSIGNED.
+          05 FILLER           PIC X(28).
+      * struct io_uring_sqe
+       01 SQE.
+          05 SQE-OP           BINARY-CHAR UNSIGNED.
+          05 SQE-FLAGS        BINARY-CHAR UNSIGNED.
+          05 SQE-PRIO         BINARY-CHAR UNSIGNED.
+          05 FILLER           PIC X.
+          05 SQE-FD           BINARY-LONG.
+          05 FILLER           PIC X(8).
+          05 FILLER           PIC X(8).
+          05 FILLER           PIC X(8).
+          05 SQE-UDATA        BINARY-DOUBLE.
+          05 FILLER           PIC X(24).
+      * struct io_uring_cqe
+       01 CQE.
+          05 CQE-UDATA        BINARY-DOUBLE.
+          05 CQE-RES          BINARY-LONG.
+          05 CQE-FB1          BINARY-CHAR UNSIGNED.
+          05 CQE-FB2          BINARY-CHAR UNSIGNED.
+          05 CQE-FB3          BINARY-CHAR UNSIGNED.
+          05 CQE-FB4          BINARY-CHAR UNSIGNED.
+      * struct io_uring_buf, without the ring's tail in its last two
+       01 BUF-ENT.
+          05 BE-ADDR          BINARY-DOUBLE.
+          05 BE-LEN           BINARY-LONG UNSIGNED.
+          05 BE-BID-LO        BINARY-CHAR UNSIGNED.
+          05 BE-BID-HI        BINARY-CHAR UNSIGNED.
+       01 BUF-TAB.
+          05 BUF-ADDR         BINARY-DOUBLE OCCURS 256.
+          05 BUF-OFF          BINARY-LONG OCCURS 256.
       *---------------------------------------------------------------
       * process and loop state
       *---------------------------------------------------------------
@@ -83,6 +228,7 @@
        01 CONNS.
           05 CONN OCCURS 8192.
              10 C-LEN         BINARY-LONG.
+             10 C-STATE       PIC X.
              10 C-BUF         PIC X(1024).
       *---------------------------------------------------------------
       * buffers: what came in, what goes out, one answer's body
@@ -265,8 +411,20 @@
            PERFORM INIT-TABLES
            PERFORM COUNT-CPUS
            PERFORM FORK-WORKERS
+           PERFORM TRY-URING
+           IF NOT IS-CHILD
+               IF URING-ON
+                   DISPLAY "pot: io_uring"
+               ELSE
+                   DISPLAY "pot: epoll"
+               END-IF
+           END-IF
            PERFORM OPEN-LISTENER
-           PERFORM SERVE-EVENTS UNTIL NOT RUNNING
+           IF URING-ON
+               PERFORM SERVE-URING UNTIL NOT RUNNING
+           ELSE
+               PERFORM SERVE-EVENTS UNTIL NOT RUNNING
+           END-IF
            STOP RUN.
 
       *---------------------------------------------------------------
@@ -345,9 +503,16 @@
            END-PERFORM.
 
        OPEN-LISTENER.
-           CALL "socket" USING BY VALUE K-AF-INET
-                BY VALUE K-SOCK-STREAM-NB BY VALUE K-ZERO
-                RETURNING LFD
+      *    io_uring waits on a blocking listener; epoll needs it not to
+           IF URING-ON
+               CALL "socket" USING BY VALUE K-AF-INET
+                    BY VALUE K-SOCK-STREAM BY VALUE K-ZERO
+                    RETURNING LFD
+           ELSE
+               CALL "socket" USING BY VALUE K-AF-INET
+                    BY VALUE K-SOCK-STREAM-NB BY VALUE K-ZERO
+                    RETURNING LFD
+           END-IF
            CALL "setsockopt" USING BY VALUE LFD BY VALUE K-SOL-SOCKET
                 BY VALUE K-SO-REUSEADDR BY REFERENCE INT-ONE
                 BY VALUE K-OPTLEN RETURNING RC
@@ -366,10 +531,16 @@
            END-IF
            CALL "listen" USING BY VALUE LFD BY VALUE K-BACKLOG
                 RETURNING RC
-           CALL "epoll_create1" USING BY VALUE K-ZERO RETURNING EPFD
-           MOVE LFD TO EVI-FD
-           CALL "epoll_ctl" USING BY VALUE EPFD BY VALUE K-EPOLL-ADD
-                BY VALUE LFD BY REFERENCE EV-IN RETURNING RC.
+           IF URING-ON
+               PERFORM ARM-ACCEPT
+           ELSE
+               CALL "epoll_create1" USING BY VALUE K-ZERO
+                    RETURNING EPFD
+               MOVE LFD TO EVI-FD
+               CALL "epoll_ctl" USING BY VALUE EPFD
+                    BY VALUE K-EPOLL-ADD BY VALUE LFD
+                    BY REFERENCE EV-IN RETURNING RC
+           END-IF.
 
       *---------------------------------------------------------------
       * the event loop
@@ -434,9 +605,373 @@
                END-IF
            END-IF.
 
+      *    with io_uring, a connection whose receive is still armed is
+      *    shut down first and closed at its receive's last completion
        CLOSE-CONN.
-           CALL "close" USING BY VALUE SFD RETURNING RC
+           IF URING-ON AND CQE-MORE = "Y"
+               CALL "shutdown" USING BY VALUE SFD BY VALUE K-SHUT-RDWR
+                    RETURNING RC
+               MOVE "Z" TO C-STATE(CX)
+           ELSE
+               CALL "close" USING BY VALUE SFD RETURNING RC
+               MOVE "C" TO C-STATE(CX)
+           END-IF
            MOVE 0 TO C-LEN(CX).
+
+      *---------------------------------------------------------------
+      * io_uring: set up, or leave URING-FLAG "N" for the epoll loop
+      *---------------------------------------------------------------
+       TRY-URING.
+           MOVE "N" TO URING-FLAG
+      *    RING-AREA's address: strtol finds no digits in it, and so
+      *    stores where it started
+           MOVE "X" TO RING-AREA(1:1)
+           CALL "strtol" USING BY REFERENCE RING-AREA
+                BY REFERENCE AREA-ADDR BY VALUE K-TEN
+      *    the distance to the next page boundary, from its low 12 bits
+           MOVE AA-B2 TO MV
+           MOVE 128 TO MR
+           PERFORM UNTIL MR < 16
+               IF MV >= MR
+                   SUBTRACT MR FROM MV
+               END-IF
+               EVALUATE MR
+                   WHEN 128 MOVE 64 TO MR
+                   WHEN 64  MOVE 32 TO MR
+                   WHEN 32  MOVE 16 TO MR
+                   WHEN OTHER MOVE 0 TO MR
+               END-EVALUATE
+           END-PERFORM
+           MOVE AA-B1 TO ALN
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > MV
+               ADD 256 TO ALN
+           END-PERFORM
+           IF ALN > 0
+               MOVE K-PAGE TO UI
+               SUBTRACT ALN FROM UI
+               MOVE UI TO ALN
+           END-IF
+           MOVE AREA-ADDR TO RING-BASE
+           ADD ALN TO RING-BASE
+           MOVE ALN TO O-BASE
+           ADD 1 TO O-BASE
+           MOVE O-BASE TO RP
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > 3
+               MOVE LOW-VALUES TO RING-AREA(RP:K-PAGE)
+               ADD K-PAGE TO RP
+           END-PERFORM
+      *    the rings in the first page, the entries in the second
+           MOVE LOW-VALUES TO RPARAMS
+           MOVE K-SETUP-FLAGS TO RP-FLAGS
+           MOVE K-CQ-ASK TO RP-CQ-ENTRIES
+           MOVE RING-BASE TO CQO-UADDR
+           MOVE RING-BASE TO SQO-UADDR
+           ADD K-SQES-AT TO SQO-UADDR
+           CALL "syscall" USING BY VALUE K-SYS-SETUP
+                BY VALUE K-RING-QD BY REFERENCE RPARAMS
+                BY VALUE K-D0 BY VALUE K-D0 BY VALUE K-D0
+                BY VALUE K-D0 RETURNING UFD
+           IF UFD < 0
+               EXIT PARAGRAPH
+           END-IF
+           MOVE UFD TO U-FD
+           MOVE RP-SQ-ENTRIES TO SQ-N
+           MOVE RP-CQ-ENTRIES TO CQ-N
+      *    both rings must fit their page, and the entries theirs
+           MOVE SQO-ARRAY TO RSZ
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > 4
+               ADD SQ-N TO RSZ
+           END-PERFORM
+           MOVE CQO-CQES TO RSZ2
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > 16
+               ADD CQ-N TO RSZ2
+           END-PERFORM
+           IF RSZ2 > RSZ
+               MOVE RSZ2 TO RSZ
+           END-IF
+           MOVE 0 TO RSZ2
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > 64
+               ADD SQ-N TO RSZ2
+           END-PERFORM
+           IF RSZ > K-PAGE OR RSZ2 > K-PAGE
+               CALL "close" USING BY VALUE UFD RETURNING RC
+               EXIT PARAGRAPH
+           END-IF
+           MOVE O-BASE TO O-SQ-TAIL
+           ADD SQO-TAIL TO O-SQ-TAIL
+           MOVE O-BASE TO O-SQ-ARRAY
+           ADD SQO-ARRAY TO O-SQ-ARRAY
+           MOVE O-BASE TO O-CQ-HEAD
+           ADD CQO-HEAD TO O-CQ-HEAD
+           MOVE O-BASE TO O-CQ-TAIL
+           ADD CQO-TAIL TO O-CQ-TAIL
+           MOVE O-BASE TO O-CQES
+           ADD CQO-CQES TO O-CQES
+           MOVE O-BASE TO O-SQES
+           ADD K-SQES-AT TO O-SQES
+           MOVE O-BASE TO O-BRING
+           ADD K-BRING-AT TO O-BRING
+           MOVE O-BRING TO O-BTAIL
+           ADD 14 TO O-BTAIL
+      *    submission slot i holds entry i, for good
+           MOVE O-SQ-ARRAY TO RP
+           PERFORM VARYING UI FROM 0 BY 1 UNTIL UI >= SQ-N
+               MOVE UI TO U32
+               MOVE U32-GRP TO RING-AREA(RP:4)
+               ADD 4 TO RP
+           END-PERFORM
+           MOVE RING-AREA(O-SQ-TAIL:4) TO U32-GRP
+           MOVE U32 TO SQ-TAIL
+           MOVE 0 TO SQ-IDX
+           MOVE O-SQES TO SQ-OFF
+           MOVE RING-AREA(O-CQ-HEAD:4) TO U32-GRP
+           MOVE U32 TO CQ-HEAD
+           MOVE 0 TO CQ-IDX
+           MOVE O-CQES TO CQ-OFF
+           MOVE 0 TO NPEND
+      *    the received bytes land in K-NBUF buffers of K-BUF-SIZE,
+      *    handed to the kernel through a buffer ring
+           MOVE RING-BASE TO BREG-ADDR
+           ADD K-BUFS-AT TO BREG-ADDR
+           MOVE O-BASE TO RP
+           ADD K-BUFS-AT TO RP
+           PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > K-NBUF
+               MOVE BREG-ADDR TO BUF-ADDR(UI)
+               MOVE RP TO BUF-OFF(UI)
+               ADD K-BUF-SIZE TO BREG-ADDR
+               ADD K-BUF-SIZE TO RP
+           END-PERFORM
+           MOVE LOW-VALUES TO BREG
+           MOVE RING-BASE TO BREG-ADDR
+           ADD K-BRING-AT TO BREG-ADDR
+           MOVE K-NBUF TO BREG-ENTRIES
+           CALL "syscall" USING BY VALUE K-SYS-REGISTER BY VALUE U-FD
+                BY VALUE K-PBUF-RING BY REFERENCE BREG BY VALUE K-D1
+                BY VALUE K-D0 BY VALUE K-D0 RETURNING RC
+           IF RC NOT = 0
+               CALL "close" USING BY VALUE UFD RETURNING RC
+               EXIT PARAGRAPH
+           END-IF
+           MOVE 0 TO BT-IDX
+           MOVE O-BRING TO BT-OFF
+           MOVE 0 TO BT-LO
+           MOVE 0 TO BT-HI
+           PERFORM VARYING BID FROM 0 BY 1 UNTIL BID >= K-NBUF
+               PERFORM GIVE-BUF-BACK
+           END-PERFORM
+           SET URING-ON TO TRUE.
+
+      *    LOWF to its two lowest bits
+       STRIP-TO-TWO-BITS.
+           IF LOWF >= 128
+               SUBTRACT 128 FROM LOWF
+           END-IF
+           IF LOWF >= 64
+               SUBTRACT 64 FROM LOWF
+           END-IF
+           IF LOWF >= 32
+               SUBTRACT 32 FROM LOWF
+           END-IF
+           IF LOWF >= 16
+               SUBTRACT 16 FROM LOWF
+           END-IF
+           IF LOWF >= 8
+               SUBTRACT 8 FROM LOWF
+           END-IF
+           IF LOWF >= 4
+               SUBTRACT 4 FROM LOWF
+           END-IF.
+
+      *    buffer BID goes back on the buffer ring
+       GIVE-BUF-BACK.
+           MOVE BUF-ADDR(BID + 1) TO BE-ADDR
+           MOVE K-BUF-SIZE TO BE-LEN
+           MOVE BID TO MV
+           MOVE 0 TO BE-BID-HI
+           IF MV >= 256
+               MOVE 1 TO BE-BID-HI
+               SUBTRACT 256 FROM MV
+           END-IF
+           MOVE MV TO BE-BID-LO
+           MOVE BUF-ENT TO RING-AREA(BT-OFF:14)
+           ADD 1 TO BT-IDX
+           ADD 16 TO BT-OFF
+           IF BT-IDX >= K-NBUF
+               MOVE 0 TO BT-IDX
+               MOVE O-BRING TO BT-OFF
+           END-IF
+           IF BT-LO = 255
+               MOVE 0 TO BT-LO
+               IF BT-HI = 255
+                   MOVE 0 TO BT-HI
+               ELSE
+                   ADD 1 TO BT-HI
+               END-IF
+           ELSE
+               ADD 1 TO BT-LO
+           END-IF.
+
+      *    SQE goes into the next submission slot
+       PUSH-SQE.
+           MOVE SQE TO RING-AREA(SQ-OFF:64)
+           ADD 1 TO SQ-IDX
+           ADD 64 TO SQ-OFF
+           IF SQ-IDX >= SQ-N
+               MOVE 0 TO SQ-IDX
+               MOVE O-SQES TO SQ-OFF
+           END-IF
+           ADD 1 TO SQ-TAIL
+           IF SQ-TAIL >= K-U32-WRAP
+               MOVE 0 TO SQ-TAIL
+           END-IF
+           ADD 1 TO NPEND
+      *    a full submission ring goes to the kernel at once
+           IF NPEND >= SQ-N
+               MOVE SQ-TAIL TO U32
+               MOVE U32-GRP TO RING-AREA(O-SQ-TAIL:4)
+               MOVE NPEND TO U-SUB
+               MOVE 0 TO NPEND
+               CALL "syscall" USING BY VALUE K-SYS-ENTER BY VALUE U-FD
+                    BY VALUE U-SUB BY VALUE K-D0 BY VALUE K-D0
+                    BY VALUE K-D0 BY VALUE K-D0 RETURNING RC
+           END-IF.
+
+      *    a multishot accept on the listener (IORING_OP_ACCEPT)
+       ARM-ACCEPT.
+           MOVE LOW-VALUES TO SQE
+           MOVE 13 TO SQE-OP
+           MOVE 1 TO SQE-PRIO
+           MOVE LFD TO SQE-FD
+           MOVE 0 TO SQE-UDATA
+           PERFORM PUSH-SQE.
+
+      *    a multishot receive on NFD into the buffer ring
+      *    (IORING_OP_RECV, IOSQE_BUFFER_SELECT, buffer group 0)
+       ARM-RECV.
+           MOVE LOW-VALUES TO SQE
+           MOVE 27 TO SQE-OP
+           MOVE 32 TO SQE-FLAGS
+           MOVE 2 TO SQE-PRIO
+           MOVE NFD TO SQE-FD
+           MOVE NFD TO SQE-UDATA
+           ADD 1 TO SQE-UDATA
+           PERFORM PUSH-SQE.
+
+      *    submit what is queued, wait for at least one completion,
+      *    and handle every completion there is
+       SERVE-URING.
+           MOVE SQ-TAIL TO U32
+           MOVE U32-GRP TO RING-AREA(O-SQ-TAIL:4)
+           MOVE BT-GRP TO RING-AREA(O-BTAIL:2)
+           MOVE NPEND TO U-SUB
+           MOVE 0 TO NPEND
+           CALL "syscall" USING BY VALUE K-SYS-ENTER BY VALUE U-FD
+                BY VALUE U-SUB BY VALUE K-D1 BY VALUE K-D1
+                BY VALUE K-D0 BY VALUE K-D0 RETURNING RC
+           MOVE RING-AREA(O-CQ-TAIL:4) TO U32-GRP
+           MOVE U32 TO CQ-END
+           PERFORM UNTIL CQ-HEAD = CQ-END
+               MOVE RING-AREA(CQ-OFF:16) TO CQE
+               ADD 1 TO CQ-IDX
+               ADD 16 TO CQ-OFF
+               IF CQ-IDX >= CQ-N
+                   MOVE 0 TO CQ-IDX
+                   MOVE O-CQES TO CQ-OFF
+               END-IF
+               ADD 1 TO CQ-HEAD
+               IF CQ-HEAD >= K-U32-WRAP
+                   MOVE 0 TO CQ-HEAD
+               END-IF
+      *        the flags: bit 0 a buffer was used, bit 1 more to come,
+      *        and the buffer's id in the upper 16 bits
+               MOVE CQE-FB1 TO LOWF
+               PERFORM STRIP-TO-TWO-BITS
+               MOVE "N" TO CQE-MORE
+               MOVE "N" TO CQE-HASBUF
+               IF LOWF >= 2
+                   MOVE "Y" TO CQE-MORE
+                   SUBTRACT 2 FROM LOWF
+               END-IF
+               IF LOWF = 1
+                   MOVE "Y" TO CQE-HASBUF
+               END-IF
+               MOVE CQE-FB3 TO BID
+               IF CQE-FB4 > 0
+                   ADD 256 TO BID
+               END-IF
+               IF CQE-UDATA = 0
+                   PERFORM URING-ACCEPTED
+               ELSE
+                   PERFORM URING-RECEIVED
+               END-IF
+           END-PERFORM
+           MOVE CQ-HEAD TO U32
+           MOVE U32-GRP TO RING-AREA(O-CQ-HEAD:4).
+
+       URING-ACCEPTED.
+           IF CQE-RES >= 0
+               MOVE CQE-RES TO NFD
+               IF NFD >= K-MAXFD
+                   CALL "close" USING BY VALUE NFD RETURNING RC
+               ELSE
+                   MOVE NFD TO CX
+                   ADD 1 TO CX
+                   MOVE 0 TO C-LEN(CX)
+                   MOVE "O" TO C-STATE(CX)
+                   PERFORM ARM-RECV
+               END-IF
+           END-IF
+           IF CQE-MORE = "N"
+               PERFORM ARM-ACCEPT
+           END-IF.
+
+       URING-RECEIVED.
+           MOVE CQE-UDATA TO CX
+           MOVE CX TO SFD
+           SUBTRACT 1 FROM SFD
+      *    a connection being closed: wait for its last completion
+           IF C-STATE(CX) = "Z"
+               IF CQE-HASBUF = "Y"
+                   PERFORM GIVE-BUF-BACK
+               END-IF
+               IF CQE-MORE = "N"
+                   CALL "close" USING BY VALUE SFD RETURNING RC
+                   MOVE "C" TO C-STATE(CX)
+               END-IF
+               EXIT PARAGRAPH
+           END-IF
+           IF CQE-RES > 0 AND CQE-HASBUF = "Y"
+               MOVE C-LEN(CX) TO WLEN
+               IF WLEN > 0
+                   MOVE C-BUF(CX)(1:WLEN) TO WB(1:WLEN)
+               END-IF
+               MOVE WLEN TO WPOS
+               ADD 1 TO WPOS
+               MOVE CQE-RES TO NREAD
+               MOVE BUF-OFF(BID + 1) TO RP
+               MOVE RING-AREA(RP:NREAD) TO WB(WPOS:NREAD)
+               PERFORM GIVE-BUF-BACK
+               ADD NREAD TO WLEN
+               PERFORM ANSWER-ALL
+               IF CQE-MORE = "N" AND C-STATE(CX) = "O"
+                   MOVE SFD TO NFD
+                   PERFORM ARM-RECV
+               END-IF
+           ELSE
+               IF CQE-HASBUF = "Y"
+                   PERFORM GIVE-BUF-BACK
+               END-IF
+      *        out of buffers ends a multishot receive: start another;
+      *        0 is the peer's close, and anything else an error
+               IF CQE-MORE = "N"
+                   IF CQE-RES = K-ENOBUFS
+                       MOVE SFD TO NFD
+                       PERFORM ARM-RECV
+                   ELSE
+                       PERFORM CLOSE-CONN
+                   END-IF
+               END-IF
+           END-IF.
 
       *---------------------------------------------------------------
       * every whole request in WB(1:WLEN), answered in order

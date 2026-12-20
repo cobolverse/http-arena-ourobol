@@ -6,8 +6,11 @@ set -euo pipefail
 dockerfile=$1 tag=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 docker build -f "$dockerfile" -t "$tag" .
+# run as the HttpArena bench host does (scripts/lib/framework.sh), which lets
+# the pot use io_uring
 docker rm -f pot-under-test >/dev/null 2>&1 || true
-docker run -d --name pot-under-test --network host "$tag"
+docker run -d --name pot-under-test --network host \
+  --security-opt seccomp=unconfined --ulimit memlock=-1:-1 "$tag"
 for _ in $(seq 1 100); do
   if python3 -c 'import socket; socket.create_connection(("127.0.0.1", 8080), timeout=1)' 2>/dev/null; then break; fi
   sleep 0.2

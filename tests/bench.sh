@@ -7,7 +7,9 @@ set -euo pipefail
 tag=$1 label=$2
 here=$(cd "$(dirname "$0")" && pwd)
 docker rm -f pot-bench >/dev/null 2>&1 || true
-docker run -d --name pot-bench --network host "$tag" >/dev/null
+# run as the HttpArena bench host does (scripts/lib/framework.sh)
+docker run -d --name pot-bench --network host \
+  --security-opt seccomp=unconfined --ulimit memlock=-1:-1 "$tag" >/dev/null
 for _ in $(seq 1 100); do
   if python3 -c 'import socket; socket.create_connection(("127.0.0.1", 8080), timeout=1)' 2>/dev/null; then break; fi
   sleep 0.2
