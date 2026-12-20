@@ -2,7 +2,8 @@
        PROGRAM-ID. CALLC.
       * CALL of C library functions, as cobc -fstatic-call does it:
       * BY VALUE passes a number, BY REFERENCE an address, RETURNING
-      * takes the function's int
+      * takes the function's int. (No string.h functions: cobc's own
+      * C includes that header, and their declarations would clash.)
        DATA DIVISION.
        WORKING-STORAGE SECTION.
        01 N                        BINARY-LONG VALUE -42.
@@ -10,33 +11,37 @@
        01 R                        BINARY-LONG.
        01 R8                       BINARY-DOUBLE.
        01 U                        BINARY-LONG UNSIGNED.
-       01 FILL-CHAR                BINARY-LONG VALUE 120.
-       01 K3                       BINARY-LONG VALUE 3.
-       01 K2                       BINARY-LONG VALUE 2.
-       01 TXT.
-           05 TXT-CHARS            PIC X(5) VALUE "hello".
+       01 AF-INET                  BINARY-LONG VALUE 2.
+       01 TEXT-LEN                 BINARY-LONG VALUE 16.
+       01 DOTTED.
+           05 DOTTED-TEXT          PIC X(9) VALUE "10.20.3.4".
            05 FILLER               PIC X VALUE X"00".
-       01 BUF                      PIC X(8) VALUE "abcdefgh".
-       01 SHOW                     PIC 9(9).
+       01 ADDR4                    PIC X(4).
+       01 ADDR-N REDEFINES ADDR4   BINARY-LONG UNSIGNED.
+       01 LOOPBACK                 PIC X(4) VALUE X"7F000001".
+       01 OUT-TEXT                 PIC X(20) VALUE ALL "*".
+       01 SHOW                     PIC 9(10).
        PROCEDURE DIVISION.
            CALL "abs" USING BY VALUE N RETURNING R
            MOVE R TO SHOW
            DISPLAY "abs " SHOW
-           CALL "strlen" USING BY REFERENCE TXT RETURNING R
-           MOVE R TO SHOW
-           DISPLAY "strlen " SHOW
-           CALL "memset" USING BY REFERENCE BUF BY VALUE FILL-CHAR
-                BY VALUE K3
-           DISPLAY "memset " BUF
-           CALL "memcpy" USING BUF(4:2) TXT BY VALUE K2
-           END-CALL
-           DISPLAY "memcpy " BUF
            CALL "toupper" USING BY VALUE 97 RETURNING U
            MOVE U TO SHOW
            DISPLAY "toupper " SHOW
            CALL "labs" USING BY VALUE NEG8 RETURNING R8
            MOVE R8 TO SHOW
            DISPLAY "labs " SHOW
+           CALL "inet_pton" USING BY VALUE AF-INET
+                BY REFERENCE DOTTED ADDR4 RETURNING R
+           MOVE R TO SHOW
+           DISPLAY "inet_pton " SHOW
+           MOVE ADDR-N TO SHOW
+           DISPLAY "address " SHOW
+      *    a reference-modified argument: the text lands at byte 3
+           CALL "inet_ntop" USING BY VALUE AF-INET BY REFERENCE LOOPBACK
+                BY REFERENCE OUT-TEXT(3:16) BY VALUE TEXT-LEN
+           END-CALL
+           DISPLAY "inet_ntop " OUT-TEXT(1:2) OUT-TEXT(3:9)
            CALL "getpid" RETURNING R
            IF R > 0
                DISPLAY "getpid > 0"
