@@ -10,7 +10,7 @@
        01 R                        BINARY-LONG.
        01 R8                       BINARY-DOUBLE.
        01 U                        BINARY-LONG UNSIGNED.
-       01 C                        BINARY-LONG VALUE 120.
+       01 CH                       BINARY-LONG VALUE 120.
        01 K3                       BINARY-LONG VALUE 3.
        01 K2                       BINARY-LONG VALUE 2.
        01 TXT.
@@ -25,7 +25,7 @@
            CALL "strlen" USING BY REFERENCE TXT RETURNING R
            MOVE R TO SHOW
            DISPLAY "strlen " SHOW
-           CALL "memset" USING BY REFERENCE BUF BY VALUE C BY VALUE K3
+           CALL "memset" USING BY REFERENCE BUF BY VALUE CH BY VALUE K3
            DISPLAY "memset " BUF
            CALL "memcpy" USING BUF(4:2) TXT BY VALUE K2
            END-CALL
