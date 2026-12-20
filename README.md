@@ -33,7 +33,9 @@ Not yet: ourobol has no `CALL`, so it can't reach the C library's sockets. See *
    validator (`tests/htcpcp.py`, vendored from HttpArena) against it;
 2. builds this entry (`Dockerfile`) and runs the same validator;
 3. sends both pots the same 2,010 requests (`tests/record.py`, some pipelined) and diffs the
-   answers byte for byte.
+   answers byte for byte;
+4. times both with wrk for 10 seconds (`tests/bench.sh`), a rough comparison on a shared
+   4-CPU runner, shown in the run's summary.
 
 Locally: `tests/check.sh Dockerfile pot-entry entry.txt` (needs Docker and Python 3).
 

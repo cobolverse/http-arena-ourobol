@@ -15,3 +15,11 @@ jobs:
         run: tests/check.sh Dockerfile pot-entry entry.txt
       - name: Same answers as GnuCOBOL, byte for byte
         run: diff -u reference.txt entry.txt && echo "$(wc -l < entry.txt) answers match"
+      - name: Speed on this runner (rough, wrk)
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q wrk > /dev/null
+          echo "| pot | requests/s |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          tests/bench.sh pot-reference "GnuCOBOL 3.2 (reference)"
+          tests/bench.sh pot-entry "ourobol"
