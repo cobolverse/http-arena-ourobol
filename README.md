@@ -9,7 +9,7 @@ port 8080, written in COBOL: [`pot.cbl`](pot.cbl). Every cobolverse entry carrie
 
 ## Status
 
-Not yet: ourobol has no `CALL`, so it can't reach the C library's sockets. See *What the compiler still needs*.
+Builds with ourobol from the branch of [cobolverse/ourobol#16](https://github.com/cobolverse/ourobol/pull/16), which adds `CALL` of C functions. Once it merges, pin `OUROBOL_REV` to a commit on main.
 
 ## How it works
 
@@ -47,8 +47,3 @@ Not submitted. The hackathon takes a folder `frameworks/<name>/` in a pull reque
 public; to keep the code private until the results, the rules allow a Dockerfile that is one
 `FROM` line naming a public image pinned by digest, with the source made public by
 2027-01-01.
-
-## What the compiler still needs
-
-- `CALL "name" USING BY VALUE ... BY REFERENCE ... RETURNING ...` of a C function (static, like `cobc -fstatic-call`). ourobol already writes C, so this is a direct C call with each argument as a 64-bit integer or an address in working storage. Its ROADMAP lists `CALL` as missing.
-- `BINARY-CHAR UNSIGNED` and `BINARY-LONG UNSIGNED` (the epoll event mask and the CPU mask), if they are not already in.
