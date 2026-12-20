@@ -2,6 +2,8 @@ name: stage1
 on:
   push:
     branches: [bootstrap-artifact]
+permissions:
+  contents: write
 jobs:
   stage1:
     runs-on: ubuntu-24.04
@@ -11,7 +13,8 @@ jobs:
             apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends gcobol-16 gnucobol3 gcc make libc6-dev git ca-certificates >/dev/null &&
             git clone -q https://github.com/cobolverse/ourobol o && cd o && git checkout -q fe6370a263e115aeaf0c03265cba86f54cfc7021 &&
             make && mkdir -p /w/out && cp build/stage1.c /w/out/ && cobc --version | head -1 > /w/out/versions.txt && gcobol-16 --version | head -1 >> /w/out/versions.txt'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: stage1
-          path: out/
+      - run: |
+          sudo chown -R "$USER" out
+          cd out && git init -q && git checkout -q -b bootstrap-out && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -q -m "ourobol stage1.c"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" bootstrap-out
