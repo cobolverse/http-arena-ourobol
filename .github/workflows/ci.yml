@@ -1,0 +1,17 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  pot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reference pot, GnuCOBOL 3.2
+        run: tests/check.sh reference/Dockerfile pot-reference reference.txt
+      - name: Entry pot, ourobol
+        run: tests/check.sh Dockerfile pot-entry entry.txt
+      - name: Same answers as GnuCOBOL, byte for byte
+        run: diff -u reference.txt entry.txt && echo "$(wc -l < entry.txt) answers match"
