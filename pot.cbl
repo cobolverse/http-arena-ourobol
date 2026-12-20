@@ -309,9 +309,22 @@
            IF RC = 0
                PERFORM VARYING MI FROM 1 BY 1 UNTIL MI > 128
                    MOVE CPU-BYTE(MI) TO MV
-                   PERFORM UNTIL MV = 0
-                       DIVIDE MV BY 2 GIVING MV REMAINDER MR
-                       ADD MR TO NCPU
+                   MOVE 128 TO MR
+                   PERFORM UNTIL MR < 1
+                       IF MV >= MR
+                           SUBTRACT MR FROM MV
+                           ADD 1 TO NCPU
+                       END-IF
+                       EVALUATE MR
+                           WHEN 128 MOVE 64 TO MR
+                           WHEN 64  MOVE 32 TO MR
+                           WHEN 32  MOVE 16 TO MR
+                           WHEN 16  MOVE 8 TO MR
+                           WHEN 8   MOVE 4 TO MR
+                           WHEN 4   MOVE 2 TO MR
+                           WHEN 2   MOVE 1 TO MR
+                           WHEN OTHER MOVE 0 TO MR
+                       END-EVALUATE
                    END-PERFORM
                END-PERFORM
            END-IF
@@ -661,7 +674,12 @@
                    MOVE WB(P:1) TO BYTE-X
                    MOVE BYTE-N TO DGT
                    SUBTRACT 48 FROM DGT
-                   MULTIPLY 10 BY CL
+      *            CL times 10, plus the digit
+                   MOVE CL TO MV
+                   ADD CL TO CL
+                   ADD CL TO CL
+                   ADD MV TO CL
+                   ADD CL TO CL
                    ADD DGT TO CL
                    ADD 1 TO P
                END-PERFORM
@@ -944,8 +962,11 @@
                            MOVE WB(P:1) TO BYTE-X
                            MOVE BYTE-N TO QD
                            SUBTRACT 48 FROM QD
-                           MULTIPLY QW BY QD
-                           ADD QD TO QV
+      *                    the digit times its weight, 100, 10 or 1
+                           PERFORM UNTIL QD < 1
+                               ADD QW TO QV
+                               SUBTRACT 1 FROM QD
+                           END-PERFORM
                            EVALUATE QW
                                WHEN 100 MOVE 10 TO QW
                                WHEN 10  MOVE 1 TO QW
