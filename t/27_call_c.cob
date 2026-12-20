@@ -25,6 +25,10 @@
            CALL "abs" USING BY VALUE N RETURNING R
            MOVE R TO SHOW
            DISPLAY "abs " SHOW
+      *    without RETURNING, the result is RETURN-CODE
+           CALL "abs" USING BY VALUE N
+           MOVE RETURN-CODE TO SHOW
+           DISPLAY "RETURN-CODE " SHOW
            CALL "toupper" USING BY VALUE 97 RETURNING U
            MOVE U TO SHOW
            DISPLAY "toupper " SHOW
@@ -46,4 +50,5 @@
            IF R > 0
                DISPLAY "getpid > 0"
            END-IF
+           MOVE 0 TO RETURN-CODE
            STOP RUN.
