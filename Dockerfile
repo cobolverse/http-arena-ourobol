@@ -1,6 +1,6 @@
 # pot.cbl -> ourobol (a COBOL compiler written in COBOL) -> C -> cc -> one binary
-# ourobol bootstraps with gcobol 16, then builds itself. The pinned commit is the head
-# of cobolverse/ourobol#16 (CALL of C functions) until that merges.
+# ourobol bootstraps with gcobol 16, then builds itself. The pinned commit is on ourobol's
+# main: cobolverse/ourobol#16, which added CALL of C functions.
 FROM ubuntu:26.04 AS build
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcobol-16 gcc make libc6-dev git ca-certificates \
