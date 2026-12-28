@@ -5,7 +5,7 @@ FROM ubuntu:26.04 AS build
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcobol-16 gcc make libc6-dev git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-ARG OUROBOL_REV=ec67f081edd70e9d0f6fd77c211885eb97920702
+ARG OUROBOL_REV=ecb68f67c8be356e94ec7c07ad0232dfdab0d074
 RUN git clone -q https://github.com/cobolverse/ourobol /ourobol \
  && git -C /ourobol checkout -q $OUROBOL_REV \
  && make -C /ourobol
